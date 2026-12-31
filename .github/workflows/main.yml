@@ -22,18 +22,14 @@ jobs:
 
       - name: Prepare Android SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
-          chmod +x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Prepare project
         run: |
           mkdir -p app/src/main/java/com/smartwa/assistant
-
           cp AndroidManifest.xml app/src/main/
-
           cp MainActivity.kt app/src/main/java/com/smartwa/assistant/
           cp MessageStore.kt app/src/main/java/com/smartwa/assistant/
           cp WhatsAppNotificationListener.kt app/src/main/java/com/smartwa/assistant/
