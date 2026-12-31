@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download project files
+      - name: Checkout project
         uses: actions/checkout@v4
 
       - name: Set up Java
@@ -20,22 +20,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Prepare Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          chmod +x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Prepare Android project
+      - name: Prepare project
         run: |
           mkdir -p app/src/main/java/com/smartwa/assistant
 
-          if [ -f AndroidManifest.xml ]; then
-            cp AndroidManifest.xml app/src/main/
-          fi
+          cp AndroidManifest.xml app/src/main/
 
-          for f in MainActivity.kt MessageStore.kt WhatsAppNotificationListener.kt; do
-            if [ -f "$f" ]; then
-              cp "$f" app/src/main/java/com/smartwa/assistant/
-            fi
-          done
+          cp MainActivity.kt app/src/main/java/com/smartwa/assistant/
+          cp MessageStore.kt app/src/main/java/com/smartwa/assistant/
+          cp WhatsAppNotificationListener.kt app/src/main/java/com/smartwa/assistant/
 
           cat > settings.gradle.kts <<'EOF'
           pluginManagement {
@@ -81,15 +82,15 @@ jobs:
           }
           EOF
 
-      - name: Install Android SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Build APK
-        run: |
-          gradle --version
-          gradle assembleDebug
+      - name: Build Android APK
+        run: gradle assembleDebug
 
-      - name: Save APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Smart-WA-Assistant-APK
