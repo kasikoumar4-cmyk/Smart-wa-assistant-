@@ -1,109 +1,216 @@
 
-name: Build Smart WA Assistant
+package com.smartwa.assistant
 
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.widget.*
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+class MainActivity : Activity() {
 
-    steps:
-      - name: Checkout project
-        uses: actions/checkout@v4
+    private lateinit var list: LinearLayout
+    private lateinit var stats: TextView
+    private val green = 0xFF123C35.toInt()
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        createScreen()
+    }
 
-      - name: Install Android SDK
-        run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
-          yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+    override fun onResume() {
+        super.onResume()
+        if (::list.isInitialized) refreshMessages()
+    }
 
-      - name: Prepare Android project
-        run: |
-          mkdir -p app/src/main/java/com/smartwa/assistant
+    private fun createScreen() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 20, 18, 12)
+            setBackgroundColor(0xFFF7FAF8.toInt())
+        }
 
-          cp AndroidManifest.xml app/src/main/
-          cp MainActivity.kt app/src/main/java/com/smartwa/assistant/
-          cp MessageStore.kt app/src/main/java/com/smartwa/assistant/
-          cp WhatsAppNotificationListener.kt app/src/main/java/com/smartwa/assistant/
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
 
-          cat > settings.gradle.kts <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
+        content.addView(TextView(this).apply {
+            text = "Smart WA Assistant\nYour personal message companion"
+            textSize = 24f
+            setTextColor(green)
+            setPadding(0, 10, 0, 18)
+        })
 
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
+        content.addView(Button(this).apply {
+            text = "Enable WhatsApp notification access"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        })
 
-          rootProject.name = "SmartWAAssistant"
-          include(":app")
-          EOF
+        stats = TextView(this).apply {
+            textSize = 16f
+            setTextColor(green)
+            setPadding(12, 16, 12, 16)
+        }
+        content.addView(stats)
 
-          cat > build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application") version "8.7.3" apply false
-              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
-          }
-          EOF
+        val autoReply = Switch(this).apply {
+            text = "Automatically reply to simple messages"
+            isChecked = getSharedPreferences(
+                "smart_wa_settings", MODE_PRIVATE
+            ).getBoolean("auto_reply_enabled", false)
 
-          cat > app/build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-          }
+            setOnCheckedChangeListener { _, enabled ->
+                getSharedPreferences(
+                    "smart_wa_settings", MODE_PRIVATE
+                ).edit().putBoolean("auto_reply_enabled", enabled).apply()
 
-          android {
-              namespace = "com.smartwa.assistant"
-              compileSdk = 35
+                Toast.makeText(
+                    this@MainActivity,
+                    if (enabled) "Automatic replies ON" else "Automatic replies OFF",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        content.addView(autoReply)
 
-              defaultConfig {
-                  applicationId = "com.smartwa.assistant"
-                  minSdk = 26
-                  targetSdk = 35
-                  versionCode = 1
-                  versionName = "1.0"
-              }
+        content.addView(TextView(this).apply {
+            text = "Automatic replies are limited to recognised routine messages. Other messages remain for your personal attention."
+            textSize = 13f
+            setTextColor(0xFF53645B.toInt())
+        })
 
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
+        content.addView(TextView(this).apply {
+            text = "Recent messages"
+            textSize = 20f
+            setTextColor(green)
+            setPadding(0, 18, 0, 8)
+        })
 
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-          }
-          EOF
+        list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+        content.addView(list)
+        val scroll = ScrollView(this)
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-      - name: Build Smart WA Assistant APK
-        run: gradle assembleDebug
+        root.addView(TextView(this).apply {
+            text = "Smart WA Assistant • Version 2.0"
+            gravity = Gravity.CENTER
+            textSize = 12f
+            setTextColor(0xFF60736A.toInt())
+        })
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Smart-WA-Assistant-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+        setContentView(root)
+        refreshMessages()
+    }
+
+    private fun refreshMessages() {
+        if (!::list.isInitialized) return
+
+        val messages = MessageStore.all(this)
+        stats.text = "${messages.size} stored messages"
+
+        list.removeAllViews()
+
+        if (messages.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "No messages yet. New WhatsApp notifications will appear here."
+                textSize = 15f
+                setPadding(12, 16, 12, 16)
+            })
+        }
+
+        messages.forEach { message ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(12, 12, 12, 12)
+                setBackgroundColor(0xFFFFFFFF.toInt())
+            }
+
+            card.addView(TextView(this).apply {
+                text = message.sender
+                textSize = 17f
+                setTextColor(green)
+            })
+
+            card.addView(TextView(this).apply {
+                text = message.text
+                textSize = 15f
+                setPadding(0, 8, 0, 8)
+            })
+
+            card.addView(TextView(this).apply {
+                text = DateUtils.getRelativeTimeSpanString(message.receivedAt)
+                textSize = 11f
+            })
+
+            val reply = EditText(this).apply {
+                hint = "Write or edit your reply"
+                minLines = 2
+                setText(ReplyRules.suggest(message.text) ?: "")
+            }
+
+            card.addView(reply)
+
+            card.addView(Button(this).apply {
+                text = "Suggest reply"
+                setOnClickListener {
+                    reply.setText(
+                        ReplyRules.suggest(message.text)
+                            ?: "Thank you for your message. I will get back to you soon."
+                    )
+                }
+            })
+
+            card.addView(Button(this).apply {
+                text = "Send reply"
+                setOnClickListener {
+                    val response = reply.text.toString().trim()
+
+                    if (response.isEmpty()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Write a reply first.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else if (WhatsAppNotificationListener.sendReply(
+                            message.sender, response
+                        )) {
+                        MessageStore.markReplied(this@MainActivity, message.id)
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Reply sent!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        refreshMessages()
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "WhatsApp notification reply is unavailable. Open WhatsApp to reply.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            })
+
+            card.addView(Button(this).apply {
+                text = "Open WhatsApp"
+                setOnClickListener {
+                    packageManager.getLaunchIntentForPackage(
+                        "com.whatsapp"
+                    )?.let { startActivity(it) }
+                }
+            })
+
+            val params = LinearLayout.LayoutParams(-1, -2)
+            params.bottomMargin = 12
+            list.addView(card, params)
+        }
+    }
+}
