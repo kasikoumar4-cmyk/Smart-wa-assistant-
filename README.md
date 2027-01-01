@@ -1,33 +1,76 @@
-# Smart WA Assistant — Android starter project
 
-This is a starter Android Studio project for a personal WhatsApp notification assistant.
+name: Build Smart WA Assistant APK
 
-## Included
-- Native Android dashboard.
-- Notification-listener service restricted to the WhatsApp package (`com.whatsapp`).
-- Local storage of notification title/text (up to 200 items).
-- Link to Android's notification-access settings.
-- Basic message inbox and open-WhatsApp action.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
-## Important limitations
-- This starter does not access WhatsApp's private database or full chat history.
-- It only receives content exposed in Android notifications. Muted chats, hidden previews, grouped notifications, media and some notification formats may not expose complete text.
-- The current starter does not send replies or enable automatic replies. WhatsApp notification reply actions vary by device/version and require careful testing before enabling.
-- AI summaries and AI-generated replies are not connected yet. They require a securely hosted backend and an API credential; do not put a secret API key inside an APK.
-- Notification access is powerful. Enable it only if you trust this app and understand that message previews may be stored locally.
+permissions:
+  contents: read
 
-## Build
-Open this folder in Android Studio on a computer, allow Gradle sync, then Build > Build Bundle(s) / APK(s) > Build APK(s).
-Use a current Android Studio release with JDK 17. The project uses Android Gradle Plugin 8.7.3 and compile SDK 35.
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-## Phone-only note
-The source project can be downloaded to a phone, but compiling it generally requires an Android build environment. Sketchware Pro does not directly import this Android Studio project as a complete project.
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
 
-## Build in the cloud using GitHub Actions (phone-friendly)
-1. Create a GitHub repository and upload the extracted project files, including the hidden `.github/workflows/android.yml` file.
-2. Open the repository's **Actions** tab and enable workflows if asked.
-3. Select **Build Smart WA Assistant APK** and choose **Run workflow** (or push a commit to `main`).
-4. When the run finishes successfully, open it and download the `Smart-WA-Assistant-debug-apk` artifact.
-5. Extract the downloaded artifact ZIP on your phone and install `app-debug.apk`.
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-The debug APK is suitable for personal testing. Android may ask you to allow installation from the browser or file manager.
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepare Android project
+        run: |
+          mkdir -p app/src/main/java/com/smartwa/assistant
+          cp AndroidManifest.xml app/src/main/AndroidManifest.xml
+          cp MainActivity.kt app/src/main/java/com/smartwa/assistant/
+          cp MessageStore.kt app/src/main/java/com/smartwa/assistant/
+          cp WhatsAppNotificationListener.kt app/src/main/java/com/smartwa/assistant/
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.smartwa.assistant"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.smartwa.assistant"
+                  minSdk = 23
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: gradle assembleDebug
+
+      - name: Save APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Smart-WA-Assistant-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
